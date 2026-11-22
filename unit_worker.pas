@@ -136,13 +136,17 @@ end;
 //   '</div>';
 //end;
 
-function RenderAjaxButton(ANextID: Integer; ASavedStack: string; AIsLineExtraction: Boolean = False): string;
+function RenderAjaxButton(ANextID: Integer; ASavedStack: string; AIsLineExtraction: Boolean = False; ACeil: Integer = 0): string;
 var
   ModeSuffix: string;
 begin
   ModeSuffix := '';
   if AIsLineExtraction then
+  begin
     ModeSuffix := '&mode=line_extract';
+    // Потолок линии должен переживать пагинацию, иначе на каждом чанке он уползает вверх
+    if ACeil > 0 then ModeSuffix := ModeSuffix + '&ceil=' + IntToStr(ACeil);
+  end;
   Result :=
     '<div id="ajax-gate-container" style="text-align:center; margin:20px 0; clear:both; display:block;">' +
     '  <button onclick="' +
@@ -360,7 +364,7 @@ var
   StrList, NetParser: TStringList;
   LastLevel: Integer;
   HTML_Acc: TStringBuilder;
-  NodeCount, BaseStackDepth: Integer;
+  NodeCount: Integer;
   IsParentNode: Boolean;
   AStartID: Integer;
   CountStack: TIntStack;
@@ -393,6 +397,7 @@ begin
     NetParser.Delimiter := '&'; // Разделитель параметров в HTTP-строке (start=11&stack=1,4,7,9)
     NetParser.Text := AStrRaw;
     FIsLineExtraction := (NetParser.Values['mode'] = 'line_extract');//12121212122121212122
+    FDepthCeiling := StrToIntDef(NetParser.Values['ceil'], 0);// потолок линии из кнопки (0 = первый чанк линии)
     DoLog('AStrRaw = ??? ' + AStrRaw);
     AStartID := StrToIntDef(NetParser.Values['start'], 0);// Чанк бесшовной подгрузки
     DoLog(' AStartID = ' + IntToStr(AStartID));
@@ -420,10 +425,9 @@ begin
 
         if FIsLineExtraction then
     begin
-      // Сервер сам фиксирует жесткий ПОТОЛОК ГЛУБИНЫ на текущем этаже графа!
-      FDepthCeiling := Length(TailStack);
-
-      FMaxDepth := 0; // Запираем вертикальный лимит в ноль на этот цикл обхода
+      // Потолок всплытия линии: первый чанк линии считает его сам, следующие берут из кнопки,
+      // иначе потолок уползает вверх и съедает родительскую карточку
+      if FDepthCeiling <= 0 then FDepthCeiling := Length(TailStack);
     end;
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -488,8 +492,6 @@ emToArtist:
     StrList.Delimiter := '.';
     StrList.StrictDelimiter := True;
     {$REGION 'ЦИКЛ ФОРМИРОВАНИЯ ПАКЕТА СООБЩЕНИЙ'}
-    BaseStackDepth := Length(TailStack)+FMaxDepth;// [2] смотрим глубину стёка при старте
-    SetLength(CountStack, Length(TailStack)); // увеличиваем стек нырков на один
     while (CurrentID <> 0) do // Основной цикл//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
     begin
 
@@ -506,7 +508,8 @@ emToArtist:
          ((Length(TailStack) = 0) or (TailStack[High(TailStack)] <> CurrentID)) then  //
   //если узел имеет хвост или дышащий стек нырков равен нулю или ID его верхнего элемента не равен ID текущего узла, то производим
          begin
-        if Length(TailStack) > BaseStackDepth then // если глубина стёка превышает установленый лимит углубления то устанавливаем кнопку извлечения линии над нодой
+        if (not FIsLineExtraction) and (FMaxDepth > 0) and
+           (Length(TailStack) > FMaxDepth) then // лимит глубины абсолютный: глубже FMaxDepth ветку сворачиваем в кнопку
           begin
           //сбрасываем
           FSavedStack := StackToString(TailStack)+ ',' + IntToStr(CurrentID);
@@ -516,8 +519,7 @@ emToArtist:
           begin
         DoLog('>>> НЫРОК В ВЕТКУ (из ' + IntToStr(CurrentID) + ')');
         Push(TailStack, CurrentID);// 1 стандартный обход дерева
-        Push(CountStack, NodeCount);// 2 обход в глубину
-        NodeCount:=0;//вернул обнуление плоского счётчика
+        Push(CountStack, NodeCount);// 2 парность стека (плоский счётчик карточек не сбрасываем)
         CurrentID := NodeT;// [T1] текущим узлом для обхода назначаем хвост
         Continue;
         end;
@@ -585,7 +587,7 @@ emToArtist:
         // Мы физически поднялись до потолка, где сидит родительский узел! Нить полностью извлечена.
         Break; //мгновенный выход из цикла while!
       end;
-         NodeCount:= Pop(CountStack);//!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+         Pop(CountStack); // счётчик карточек не восстанавливаем — горизонт считает все карточки чанка//!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
          DoLog('<<< ВСПЛЫТИЕ ИЗ ВЕТКИ (возврат в ' + IntToStr(CurrentID) + ')');
       end;
 
@@ -626,7 +628,7 @@ begin
   else if (FNextStartID <> 0) and (CurrentID <> 0) then
   begin
     WriteLn('Запекаем в кнопку ' + IntToStr(FNextStartID) + ' стёк-' + FSavedStack + ' NodeB=' + IntToStr(CurrentID));
-    HTML_Acc.Append(RenderAjaxButton(FNextStartID, FSavedStack, FIsLineExtraction));
+    HTML_Acc.Append(RenderAjaxButton(FNextStartID, FSavedStack, FIsLineExtraction, FDepthCeiling));
   end;
 
   Break;
@@ -690,3 +692,4 @@ begin
 end;
 
 end.
+
