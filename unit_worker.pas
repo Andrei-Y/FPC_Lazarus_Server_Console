@@ -115,27 +115,6 @@ begin
 end;
 
 
-//function RenderAjaxButton(ANextID: Integer; ASavedStack: string): string;
-//begin
-//Result :=
-//   '<div id="ajax-gate-container" style="text-align:center; margin:20px 0; clear:both; display:block;">' +
-//   '  <button onclick="' +
-//   '    var oldGate = document.getElementById(''ajax-gate-container'');' +
-//   '    if (oldGate) oldGate.id = ''old-gate'';' + // Обезопасили старый ID
-//   '    fetch(''/forum_chunk?start=' + IntToStr(ANextID) + '&stack=' + ASavedStack + ''')' +
-//   '    .then(r => r.text()).then(html => {' +
-//   '       var target = document.getElementById(''old-gate'');' +
-//   '       if (target) {' +
-//   '         target.insertAdjacentHTML(''beforebegin'', html);' + // Вклеили чанк строго на своё место
-//   '         target.remove();' + // Намертво стёрли старую нижнюю кнопку из ОЗУ!
-//   '       }' +
-//   '    });" ' +
-//   '    style="color:#00FFFF; background:#252526; border:1px dashed #555; padding:8px 16px; border-radius:4px; font-weight:bold; cursor:pointer;">' +
-//   '     👉 Загрузить еще сообщения' +
-//   '  </button>' +
-//   '</div>';
-//end;
-
 function RenderAjaxButton(ANextID: Integer; ASavedStack: string; AIsLineExtraction: Boolean = False; ACeil: Integer = 0): string;
 var
   ModeSuffix: string;
@@ -251,8 +230,8 @@ begin
       begin
         // 2. Последняя палочка: вычисляем её цвет по твоей изначальной логике
         LineColor := '#00FFFF'; // По умолчанию бирюзовый (нырок)
-        if ALevel < ALastLevel then LineColor := '#FF0000'; // Всплытие красным
-
+     //   if ALevel < ALastLevel then LineColor := '#FF0000'; // Всплытие красным
+      if AIsParent then  LineColor := '#FF0000'; // Всплытие красным
         // Оставляем красивое раздельное оформление, где палочка красится в нужный цвет,
         // но при этом ВСЁ остается кликабельной ссылкой
         S_Prefix := S_Prefix + '<a href="#node_' + IntToStr(TargetParentID) +
@@ -366,9 +345,10 @@ var
   HTML_Acc: TStringBuilder;
   NodeCount: Integer;
   IsParentNode: Boolean;
+  FIsLineExtraction: Boolean; // участок обрыва цикла, если извлекалась линия по нажатию кнопки
+  HasCollapsedTail: Boolean;
   AStartID: Integer;
   CountStack: TIntStack;
-  FIsLineExtraction: Boolean; // участок обрыва цикла, если извлекалась линия по нажатию кнопки
   FDepthCeiling: Integer; // участок обрыва цикла, если извлекалась линия по нажатию кнопки
   //  ЛОКАЛЬНЫЙ PUSH ДЛЯ ВОРКЕРА
 procedure Push(var AStack: TIntStack; const AValue: Integer);
@@ -494,7 +474,7 @@ emToArtist:
     {$REGION 'ЦИКЛ ФОРМИРОВАНИЯ ПАКЕТА СООБЩЕНИЙ'}
     while (CurrentID <> 0) do // Основной цикл//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
     begin
-
+   HasCollapsedTail := False;
   if Terminated then Exit;
       Chrono := FDB.GetNodeChrono(CurrentID);
       StrList.DelimitedText := Chrono;
@@ -515,6 +495,7 @@ emToArtist:
           FSavedStack := StackToString(TailStack)+ ',' + IntToStr(CurrentID);
           FNextStartID := NodeT;
           HTML_Acc.Append(RenderMiniWeightButton(FNextStartID, FSavedStack, AWeight));
+          HasCollapsedTail := True; // Помечаем, что эта нода — родитель свёрнутого хвоста
           end else  // в противном случае извлекаем ветку - ныряем
           begin
         DoLog('>>> НЫРОК В ВЕТКУ (из ' + IntToStr(CurrentID) + ')');
@@ -550,7 +531,7 @@ emToArtist:
       begin
 
                if FIsLineExtraction and (Length(TailStack) <= FDepthCeiling) and
-     (TailStack[High(TailStack)] = CurrentID) then/// участок обрыва цикла, если извлекалась линия по нажатию кнопки
+     (TailStack[High(TailStack)] = CurrentID) then/// участок обрыва цикла, если извлекалась линия по нажатию кнопки пагинации в глубину
       begin
         // Мы физически поднялись до потолка, где сидит родительский узел! Нить полностью извлечена.
         Break; //Мгновенный выход из цикла while!
@@ -558,7 +539,7 @@ emToArtist:
       end;
         // Вызываем генерацию HTML function TServerWorker.RenderNodeHTML(AID, ALevel, ALastLevel: Integer; const AContent: string): string;
          // и сразу кладем в список
-        HTML_Acc.Append(RenderNodeHTML(CurrentID, VisualLevel, LastLevel, FDB.GetNodeContent(CurrentID), TailStack, IsParentNode));
+        HTML_Acc.Append(RenderNodeHTML(CurrentID, VisualLevel, LastLevel, FDB.GetNodeContent(CurrentID), TailStack, IsParentNode or HasCollapsedTail));
         LastLevel := VisualLevel;
         end;
 
@@ -593,22 +574,6 @@ emToArtist:
 
       CurrentID := NodeB;// [T1] СМЕНА ТАКТА ПРОВЕРКИ УСЛОВИЙ - ТЕКУЩИЙ УЗЕЛ РАВЕН ПРЕДШЕСТВЕННИКУ
                 Inc(NodeCount);
-          // 🏛️ СТАРЫЙ ЛИНЕЙНЫЙ ПРЕДОХРАНИТЕЛЬ (ГОРИЗОНТАЛЬНАЯ ПАГИНАЦИЯ КОНТЕНТА)
-          // Данный узел считает общее число выведенных карточек на экран.
-          // При превышении лимита FMaxNodes он жестко обрубает цикл,
-          //if (FMaxNodes > 0) and (NodeCount >= FMaxNodes) then
-          //        begin
-          //          FSavedStack := StackToString(TailStack);
-          //          FNextStartID := CurrentID;
-          //          WriteLn('Запекаем >'+IntToStr(FNextStartID)+ 'стёк-'+FSavedStack+'NodeB='+IntToStr(CurrentID));
-          //                                         if (FNextStartID <> 0) and (CurrentID <> 0) then
-          //                      begin
-          //                                    WriteLn('Запекаем в кнопку'+IntToStr(FNextStartID)+ 'стёк-'+FSavedStack+'NodeB='+IntToStr(CurrentID));
-          //                        HTML_Acc.Append(RenderAjaxButton(FNextStartID, FSavedStack, FIsLineExtraction));
-          //
-          //                       end;
-          //                          Break;
-          //                        end;
 
           if (FMaxNodes > 0) and (NodeCount >= FMaxNodes) then
 begin
@@ -634,14 +599,14 @@ begin
   Break;
 end;
 
-                     // 🛡️ СИСТЕМНЫЙ ТОРМОЗ СТАРОЙ ПАГИНАЦИИ И СТРАХОВКА ОТ ЗАЦИКЛИВАНИЯ
+                     // 🛡️ СТРАХОВКА ОТ ЗАЦИКЛИВАНИЯ
            // Срабатывает, когда стек полностью пуст (мы на поверхности дерева),
            // а текущая нода совпала со стартовым маркером.
            // Останавливает цикл, предотвращая уход сервера в мертвую петлю.
            if (CurrentID = FNextStartID) and (Length(TailStack) = 0) then
            begin
-             FSavedStack := StackToString(TailStack);
-            WriteLn('Запекаем CurrentID = FNextStartID'+IntToStr(FNextStartID)+ 'стёк-'+FSavedStack+'NodeB='+IntToStr(CurrentID));
+             FSavedStack := StackToString(TailStack);//операции оставшиеся от отладки
+            WriteLn('Запекаем CurrentID = FNextStartID'+IntToStr(FNextStartID)+ 'стёк-'+FSavedStack+'NodeB='+IntToStr(CurrentID));//операции оставшиеся от отладки
              Break;
            end;
 
