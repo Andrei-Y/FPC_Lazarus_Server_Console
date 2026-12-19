@@ -488,6 +488,7 @@ emToArtist:
          ((Length(TailStack) = 0) or (TailStack[High(TailStack)] <> CurrentID)) then  //
   //если узел имеет хвост или дышащий стек нырков равен нулю или ID его верхнего элемента не равен ID текущего узла, то производим
          begin
+         if FIsLineExtraction then FMaxDepth:=1;
         if  (FMaxDepth > 0) and//if (not FIsLineExtraction) and (FMaxDepth > 0) and
            (Length(TailStack) > FMaxDepth) then // лимит глубины абсолютный: глубже FMaxDepth ветку сворачиваем в кнопку
           begin
@@ -495,7 +496,7 @@ emToArtist:
           FSavedStack := StackToString(TailStack)+ ',' + IntToStr(CurrentID);
           FNextStartID := NodeT;
           HTML_Acc.Append(RenderMiniWeightButton(FNextStartID, FSavedStack, AWeight));
-          HasCollapsedTail := True; // Помечаем, что эта нода — родитель свёрнутого хвоста
+          HasCollapsedTail := True; // Помечаем, что эта нода — родитель свёрнутого хвоста для правильной визуализации цвета окончания префикса ноды
           end else  // в противном случае извлекаем ветку - ныряем
           begin
         DoLog('>>> НЫРОК В ВЕТКУ (из ' + IntToStr(CurrentID) + ')');
