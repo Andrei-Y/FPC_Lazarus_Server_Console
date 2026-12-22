@@ -488,7 +488,7 @@ emToArtist:
          ((Length(TailStack) = 0) or (TailStack[High(TailStack)] <> CurrentID)) then  //
   //если узел имеет хвост или дышащий стек нырков равен нулю или ID его верхнего элемента не равен ID текущего узла, то производим
          begin
-         if FIsLineExtraction then FMaxDepth:=1;
+         if FIsLineExtraction then FMaxDepth:=1;//эту строку переместить в чанк, здесь она только для наглядности
         if  (FMaxDepth > 0) and//if (not FIsLineExtraction) and (FMaxDepth > 0) and
            (Length(TailStack) > FMaxDepth) then // лимит глубины абсолютный: глубже FMaxDepth ветку сворачиваем в кнопку
           begin
